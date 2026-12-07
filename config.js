@@ -17,7 +17,7 @@ window.PEER_CONFIG = {
 
   // Paste the Google Apps Script web-app URL here (see README.md).
   // Leave empty to run in demo mode (answers are saved only in this browser).
-  backendUrl: "",
+  backendUrl: "https://script.google.com/macros/s/AKfycbzIqVt8bPx3v_Mwq9IDWHvRcz9esdJKlzdeVEtX2uiEWnpkbIwmVrDY913kSgemr1YS/exec",
 
   // Optional class code students must type to submit (also set CLASS_CODE in Code.gs). "" = none.
   classCode: "",
