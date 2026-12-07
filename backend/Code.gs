@@ -35,6 +35,11 @@ function rows_() {
   }));
 }
 
+function median_(xs) {
+  const s = xs.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
 function doGet(e) {
   try {
     const p = e.parameter;
@@ -44,16 +49,16 @@ function doGet(e) {
       return json_({ ok: true, rows });
     }
     if (p.action === "summary") {
+      // class medians are released only once rating has closed
+      if (new Date() <= DEADLINE) return json_({ ok: false, error: "Class medians are available after rating closes." });
+      const by = {};
+      rows_().forEach(r => (by[r.target] = by[r.target] || []).push(r.scores));
       const out = {};
-      rows_().forEach(r => {
-        const g = out[r.target] = out[r.target] || { n: 0, sum: {} };
-        g.n++;
-        CRITERIA.forEach(c => g.sum[c] = (g.sum[c] || 0) + r.scores[c]);
-      });
-      Object.keys(out).forEach(k => {
-        out[k].avg = {};
-        CRITERIA.forEach(c => out[k].avg[c] = out[k].sum[c] / out[k].n);
-        delete out[k].sum;
+      Object.keys(by).forEach(k => {
+        const list = by[k];
+        out[k] = { n: list.length, median: {},
+          total: median_(list.map(s => CRITERIA.reduce((a, c) => a + s[c], 0))) };
+        CRITERIA.forEach(c => out[k].median[c] = median_(list.map(s => s[c])));
       });
       return json_({ ok: true, groups: out });
     }

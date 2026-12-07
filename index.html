@@ -134,7 +134,7 @@
     <p class="sub" id="ovSub">Your scores for each criterion across all groups.</p>
     <div class="tabs" id="ovTabs">
       <button data-mode="mine" class="on">My ratings</button>
-      <button data-mode="avg">Class average</button>
+      <button data-mode="median" id="tabMedian">Class median</button>
     </div>
     <div class="tablewrap"><table id="ovTable"></table></div>
     <p class="legend" id="ovLegend">Darker cells = higher score relative to the item's maximum.</p>
@@ -160,7 +160,7 @@
   $("appTitle").textContent = C.title;
   if (DEMO) $("demoBanner").classList.remove("hidden");
   if (C.classCode) $("codeWrap").classList.remove("hidden");
-  if (C.showClassAverage === false) $("ovTabs").classList.add("hidden");
+  if (C.showClassMedian === false) $("ovTabs").classList.add("hidden");
 
   /* ---------- deadline ---------- */
   const DEADLINE = C.deadline ? new Date(C.deadline) : null;
@@ -178,7 +178,7 @@
   updateDeadlineBanner();
   // flip the page to "closed" the moment the deadline passes, even if it is left open
   if (DEADLINE && !isClosed()) setInterval(() => {
-    if (isClosed()) { updateDeadlineBanner(); if (current) openRating(current); else if (user) renderGroups(); }
+    if (isClosed()) { updateDeadlineBanner(); updateMedianTab(); if (current) openRating(current); else if (user) renderGroups(); }
   }, 15000);
   $("inGroup").innerHTML = '<option value="">Select…</option>' +
     Array.from({length: C.numGroups}, (_, i) => `<option value="${i+1}">${esc(groupName(i+1))}</option>`).join("");
@@ -209,17 +209,17 @@
     }
     if (params.action === "mine")
       return {ok: true, rows: rows.filter(r => key(r.name) === key(params.name) && r.group == params.group)};
-    if (params.action === "summary") return {ok: true, groups: summarize(rows)};
+    if (params.action === "summary") return isClosed() ? {ok: true, groups: summarize(rows)} : {ok: false, error: "Class medians are available after rating closes."};
   }
 
+  const median = xs => { const s = xs.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   function summarize(rows) {
-    const out = {};
-    rows.forEach(r => {
-      const g = out[r.target] ||= {n: 0, sum: {}};
-      g.n++;
-      C.criteria.forEach(c => g.sum[c.id] = (g.sum[c.id] || 0) + Number(r.scores[c.id] || 0));
+    const by = {}, out = {};
+    rows.forEach(r => (by[r.target] ||= []).push(r.scores));
+    Object.entries(by).forEach(([k, list]) => {
+      out[k] = {n: list.length, median: {}, total: median(list.map(s => C.criteria.reduce((a, c) => a + Number(s[c.id]), 0)))};
+      C.criteria.forEach(c => out[k].median[c.id] = median(list.map(s => Number(s[c.id]))));
     });
-    Object.values(out).forEach(g => { g.avg = {}; C.criteria.forEach(c => g.avg[c.id] = g.sum[c.id] / g.n); });
     return out;
   }
 
@@ -342,7 +342,15 @@
 
   /* ---------- overview ---------- */
   let ovMode = "mine", summary = null;
+  function updateMedianTab() {
+    const open = isClosed() || !DEADLINE;
+    $("tabMedian").disabled = !open;
+    $("tabMedian").textContent = open ? "Class median" : `Class median – available after ${DEADLINE_TXT}`;
+    if (!open && ovMode === "median") ovMode = "mine";
+  }
+  updateMedianTab();
   document.querySelectorAll("#ovTabs button").forEach(b => b.onclick = async () => {
+    if (b.disabled) return;
     ovMode = b.dataset.mode;
     document.querySelectorAll("#ovTabs button").forEach(x => x.classList.toggle("on", x === b));
     await renderOverview();
@@ -370,14 +378,14 @@
       get = (g, c) => g === user.group ? null : myRatings[g]?.scores?.[c.id] ?? null;
       footer = "";
     } else {
-      $("ovSub").textContent = "Average score each group received from all students who rated it.";
+      $("ovSub").textContent = "Median score each group received from all students who rated it (half of the ratings were higher, half lower).";
       if (!summary) {
         $("ovTable").innerHTML = "<tr><td>Loading…</td></tr>";
         const res = await api({action: "summary"});
-        if (!res.ok) { $("ovMsg").className = "msg err"; $("ovMsg").textContent = res.error || "Could not load averages"; return; }
+        if (!res.ok) { $("ovMsg").className = "msg err"; $("ovMsg").textContent = res.error || "Could not load class medians"; return; }
         summary = res.groups;
       }
-      get = (g, c) => summary[g] ? summary[g].avg[c.id] : null;
+      get = (g, c) => summary[g] ? summary[g].median[c.id] : null;
       footer = `<tr><td>Number of ratings</td>${groups.map(g => `<td>${summary[g]?.n || 0}</td>`).join("")}</tr>`;
     }
     const fmt = v => v == null ? "–" : (Number.isInteger(v) ? v : v.toFixed(1));
@@ -390,7 +398,8 @@
     const totals = `<tr class="total"><td>TOTAL (${MAX_TOTAL})</td>${groups.map(g => {
       const vals = C.criteria.map(c => get(g, c));
       if (vals.some(v => v == null)) return `<td class="na">–</td>`;
-      const t = vals.reduce((a, b) => a + b, 0);
+      // for medians, the total is the median of each student's total, not the sum of the medians
+      const t = ovMode === "median" ? summary[g].total : vals.reduce((a, b) => a + b, 0);
       return `<td style="${shade(t, MAX_TOTAL)}">${fmt(t)}</td>`;
     }).join("")}</tr>`;
     $("ovTable").innerHTML = head + "<tbody>" + body + totals + footer + "</tbody>";

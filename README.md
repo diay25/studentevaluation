@@ -4,7 +4,7 @@ A static site (GitHub Pages) where students:
 
 1. Enter their name and group number.
 2. Pick any other group from a grid (their own group is locked/skipped) and score it on the 8 criteria (total 50).
-3. Open **My overview** to see a criteria × groups table of their own scores, plus (optionally) the class average each group received.
+3. Open **My overview** to see a criteria × groups table of their own scores, plus (after the deadline) the class median each group received.
 
 Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub Pages can only serve static files, so it needs this free backend to save anything.
 
@@ -34,7 +34,7 @@ Edit `config.js`:
 - `deadline`: after this time ratings can't be submitted or changed (set to Dec 8, 11:50 AM EST). The page locks itself, and `DEADLINE` in `Code.gs` makes the Sheet refuse late saves, so keep the two in sync.
 - `groupLabels`: optional topics, e.g. `1: "Apple vs Samsung"`.
 - `backendUrl`: paste the Web app URL.
-- `showClassAverage`: `false` hides the class-average tab from students (you still see everything in the Sheet).
+- `showClassMedian`: the overview's "Class median" tab unlocks only after the deadline (the script also refuses to send medians before then). `false` hides the tab entirely; you still see everything in the Sheet.
 - `classCode`: optional code students must type; set the same value in `CLASS_CODE` in `Code.gs` and redeploy.
 
 ### 3. Publish on GitHub Pages

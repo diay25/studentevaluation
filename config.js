@@ -22,8 +22,8 @@ window.PEER_CONFIG = {
   // Optional class code students must type to submit (also set CLASS_CODE in Code.gs). "" = none.
   classCode: "",
 
-  // Show students the "Class average" tab on the overview page.
-  showClassAverage: true,
+  // Show students the "Class median" tab on the overview page (it unlocks only after the deadline).
+  showClassMedian: true,
 
   criteria: [
     { id: "question",   label: "Is their question clearly defined?",                    max: 5,  low: "Very confusing",               high: "Crystal clear" },
