@@ -4,7 +4,7 @@ A static site (GitHub Pages) where students:
 
 1. Enter their name and group number.
 2. Pick any other group from a grid (their own group is locked/skipped) and score it on the 8 criteria (total 50).
-3. Open **My overview** to see a criteria × groups table of the scores they entered during this visit, plus (after the deadline) the class median each group received.
+3. Open **My overview** to see a criteria × groups table of the scores they entered during this visit. No class results are ever shown to students.
 
 Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub Pages can only serve static files, so it needs this free backend to save anything.
 
@@ -26,7 +26,7 @@ Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub 
    - Who has access: **Anyone**
 4. Click **Deploy**, approve the permissions, and copy the **Web app URL** (ends in `/exec`).
 
-Ratings appear in the `Ratings` tab: every entry is its own row with a timestamp, each criterion, the total, the comment and a **Status**. If the same name and group rate a group again, the earlier row stays but becomes `Replaced`; the new one is `Current`, and class medians use only `Current` rows. The page never shows grades from an earlier visit.
+Ratings appear in the `Ratings` tab: every entry is its own row with a timestamp, each criterion, the total, the comment and a **Status**. If the same name and group rate a group again, the earlier row stays but becomes `Replaced`; the new one is `Current`. The page never shows grades from an earlier visit.
 
 ### 2. Configure the site
 Edit `config.js`:
@@ -34,7 +34,6 @@ Edit `config.js`:
 - `deadline`: after this time ratings can't be submitted or changed (set to Dec 8, 11:50 AM EST). The page locks itself, and `DEADLINE` in `Code.gs` makes the Sheet refuse late saves, so keep the two in sync.
 - `groupLabels`: optional topics, e.g. `1: "Apple vs Samsung"`.
 - `backendUrl`: paste the Web app URL.
-- `showClassMedian`: the overview's "Class median" tab unlocks only after the deadline (the script also refuses to send medians before then). `false` hides the tab entirely; you still see everything in the Sheet.
 - `classCode`: optional code students must type; set the same value in `CLASS_CODE` in `Code.gs` and redeploy.
 
 ### 3. Publish on GitHub Pages

@@ -2,8 +2,8 @@
  * Peer-evaluation backend — Google Apps Script bound to a Google Sheet.
  * Every entry is kept as its own row in the "Ratings" sheet, with a timestamp.
  * If the same name + group rates the same group again, the earlier row stays but its
- * Status changes from "Current" to "Replaced"; class medians use only Current rows.
- * Earlier grades are never sent back to the page.
+ * Status changes from "Current" to "Replaced".
+ * No grades or results are ever sent back to the page — they are only in this Sheet.
  */
 const SHEET_NAME = "Ratings";
 const CLASS_CODE = "";   // must match classCode in config.js ("" = no code)
@@ -31,37 +31,13 @@ function rows_() {
   return values.map((r, i) => ({
     row: i + 2,
     name: r[1], group: Number(r[2]), target: Number(r[3]),
-    scores: Object.fromEntries(CRITERIA.map((c, j) => [c, Number(r[4 + j])])),
     status: r[STATUS_COL - 1] || "Current"   // rows saved before this version count as Current
   }));
 }
 
-function median_(xs) {
-  const s = xs.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
-
-function doGet(e) {
-  try {
-    const p = e.parameter;
-    if (p.action === "summary") {
-      // class medians are released only once rating has closed
-      if (new Date() <= DEADLINE) return json_({ ok: false, error: "Class medians are available after rating closes." });
-      const by = {};
-      rows_().filter(r => r.status === "Current").forEach(r => (by[r.target] = by[r.target] || []).push(r.scores));
-      const out = {};
-      Object.keys(by).forEach(k => {
-        const list = by[k];
-        out[k] = { n: list.length, median: {},
-          total: median_(list.map(s => CRITERIA.reduce((a, c) => a + s[c], 0))) };
-        CRITERIA.forEach(c => out[k].median[c] = median_(list.map(s => s[c])));
-      });
-      return json_({ ok: true, groups: out });
-    }
-    return json_({ ok: false, error: "Unknown action" });
-  } catch (err) {
-    return json_({ ok: false, error: String(err) });
-  }
+// The script only accepts ratings. It never sends any ratings or results back to the page.
+function doGet() {
+  return json_({ ok: false, error: "Results are not available." });
 }
 
 function doPost(e) {

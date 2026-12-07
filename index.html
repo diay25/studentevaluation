@@ -131,14 +131,9 @@
   <!-- 3. Overview -->
   <section id="viewOverview" class="card hidden">
     <h2>Overview</h2>
-    <p class="sub" id="ovSub">Your scores for each criterion across all groups.</p>
-    <div class="tabs" id="ovTabs">
-      <button data-mode="mine" class="on">My ratings (this visit)</button>
-      <button data-mode="median" id="tabMedian">Class median</button>
-    </div>
+    <p class="sub" id="ovSub">Scores you entered during this visit, for each criterion across all groups. Your own group is greyed out.</p>
     <div class="tablewrap"><table id="ovTable"></table></div>
     <p class="legend" id="ovLegend">Darker cells = higher score relative to the item's maximum.</p>
-    <div class="msg" id="ovMsg"></div>
   </section>
 </main>
 
@@ -162,7 +157,6 @@
   $("appTitle").textContent = C.title;
   if (DEMO) $("demoBanner").classList.remove("hidden");
   if (C.classCode) $("codeWrap").classList.remove("hidden");
-  if (C.showClassMedian === false) $("ovTabs").classList.add("hidden");
 
   /* ---------- deadline ---------- */
   const DEADLINE = C.deadline ? new Date(C.deadline) : null;
@@ -180,7 +174,7 @@
   updateDeadlineBanner();
   // flip the page to "closed" the moment the deadline passes, even if it is left open
   if (DEADLINE && !isClosed()) setInterval(() => {
-    if (isClosed()) { updateDeadlineBanner(); updateMedianTab(); if (current) openRating(current); else if (user) renderGroups(); }
+    if (isClosed()) { updateDeadlineBanner(); if (current) openRating(current); else if (user) renderGroups(); }
   }, 15000);
   $("inGroup").innerHTML = '<option value="">Select…</option>' +
     Array.from({length: C.numGroups}, (_, i) => `<option value="${i+1}">${esc(groupName(i+1))}</option>`).join("");
@@ -209,18 +203,6 @@
       localStorage.setItem("peerDemoData", JSON.stringify(rows));
       return {ok: true};
     }
-    if (params.action === "summary") return isClosed() ? {ok: true, groups: summarize(rows)} : {ok: false, error: "Class medians are available after rating closes."};
-  }
-
-  const median = xs => { const s = xs.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-  function summarize(rows) {
-    const by = {}, out = {};
-    rows.filter(r => r.status !== "Replaced").forEach(r => (by[r.target] ||= []).push(r.scores));
-    Object.entries(by).forEach(([k, list]) => {
-      out[k] = {n: list.length, median: {}, total: median(list.map(s => C.criteria.reduce((a, c) => a + Number(s[c.id]), 0)))};
-      C.criteria.forEach(c => out[k].median[c.id] = median(list.map(s => Number(s[c.id]))));
-    });
-    return out;
   }
 
   /* ---------- navigation ---------- */
@@ -331,27 +313,8 @@
     } finally { btn.textContent = "Submit rating"; paint(); }
   };
 
-  /* ---------- overview ---------- */
-  let ovMode = "mine", summary = null;
-  function updateMedianTab() {
-    const open = isClosed() || !DEADLINE;
-    $("tabMedian").disabled = !open;
-    $("tabMedian").textContent = open ? "Class median" : `Class median – available after ${DEADLINE_TXT}`;
-    if (!open && ovMode === "median") ovMode = "mine";
-  }
-  updateMedianTab();
-  document.querySelectorAll("#ovTabs button").forEach(b => b.onclick = async () => {
-    if (b.disabled) return;
-    ovMode = b.dataset.mode;
-    document.querySelectorAll("#ovTabs button").forEach(x => x.classList.toggle("on", x === b));
-    await renderOverview();
-  });
-
-  async function openOverview() {
-    closeRating(); show("viewOverview");
-    summary = null;
-    await renderOverview();
-  }
+  /* ---------- overview: only the scores this student entered during this visit ---------- */
+  function openOverview() { closeRating(); show("viewOverview"); renderOverview(); }
 
   function shade(v, max) {
     if (v == null) return "";
@@ -359,40 +322,22 @@
     return `background:rgba(31,78,121,${a.toFixed(2)});color:${a > 0.42 ? "#fff" : "inherit"}`;
   }
 
-  async function renderOverview() {
-    $("ovMsg").textContent = "";
+  function renderOverview() {
     const groups = Array.from({length: C.numGroups}, (_, i) => i + 1);
-    let get, footer;
-    if (ovMode === "mine") {
-      $("ovSub").textContent = "Scores you entered during this visit, for each criterion across all groups. Your own group is greyed out.";
-      get = (g, c) => g === user.group ? null : myRatings[g]?.scores?.[c.id] ?? null;
-      footer = "";
-    } else {
-      $("ovSub").textContent = "Median score each group received from all students who rated it (half of the ratings were higher, half lower).";
-      if (!summary) {
-        $("ovTable").innerHTML = "<tr><td>Loading…</td></tr>";
-        const res = await api({action: "summary"});
-        if (!res.ok) { $("ovMsg").className = "msg err"; $("ovMsg").textContent = res.error || "Could not load class medians"; return; }
-        summary = res.groups;
-      }
-      get = (g, c) => summary[g] ? summary[g].median[c.id] : null;
-      footer = `<tr><td>Number of ratings</td>${groups.map(g => `<td>${summary[g]?.n || 0}</td>`).join("")}</tr>`;
-    }
-    const fmt = v => v == null ? "–" : (Number.isInteger(v) ? v : v.toFixed(1));
+    const get = (g, c) => g === user.group ? null : myRatings[g]?.scores?.[c.id] ?? null;
     const head = `<thead><tr><th>Criterion (max)</th>${groups.map(g =>
-      `<th class="${ovMode === "mine" && g === user.group ? "own" : ""}" title="${esc(groupName(g))}">G${g}</th>`).join("")}</tr></thead>`;
+      `<th class="${g === user.group ? "own" : ""}" title="${esc(groupName(g))}">G${g}</th>`).join("")}</tr></thead>`;
     const body = C.criteria.map(c => `<tr><td>${esc(c.label)} (${c.max})</td>${groups.map(g => {
       const v = get(g, c);
-      return `<td class="${v == null ? "na" : ""}" style="${shade(v, c.max)}">${fmt(v)}</td>`;
+      return `<td class="${v == null ? "na" : ""}" style="${shade(v, c.max)}">${v ?? "–"}</td>`;
     }).join("")}</tr>`).join("");
     const totals = `<tr class="total"><td>TOTAL (${MAX_TOTAL})</td>${groups.map(g => {
       const vals = C.criteria.map(c => get(g, c));
       if (vals.some(v => v == null)) return `<td class="na">–</td>`;
-      // for medians, the total is the median of each student's total, not the sum of the medians
-      const t = ovMode === "median" ? summary[g].total : vals.reduce((a, b) => a + b, 0);
-      return `<td style="${shade(t, MAX_TOTAL)}">${fmt(t)}</td>`;
+      const t = vals.reduce((a, b) => a + b, 0);
+      return `<td style="${shade(t, MAX_TOTAL)}">${t}</td>`;
     }).join("")}</tr>`;
-    $("ovTable").innerHTML = head + "<tbody>" + body + totals + footer + "</tbody>";
+    $("ovTable").innerHTML = head + "<tbody>" + body + totals + "</tbody>";
   }
 
   /* ---------- start ---------- */
