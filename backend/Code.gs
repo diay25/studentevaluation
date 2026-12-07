@@ -1,23 +1,24 @@
 /**
  * Peer-evaluation backend — Google Apps Script bound to a Google Sheet.
- * Setup: see README.md. Every rating is one row in the "Ratings" sheet;
- * if a student re-rates the same group, their earlier row is replaced.
+ * Every entry is kept as its own row in the "Ratings" sheet, with a timestamp.
+ * If the same name + group rates the same group again, the earlier row stays but its
+ * Status changes from "Current" to "Replaced"; class medians use only Current rows.
+ * Earlier grades are never sent back to the page.
  */
 const SHEET_NAME = "Ratings";
 const CLASS_CODE = "";   // must match classCode in config.js ("" = no code)
 const DEADLINE = new Date("2026-12-08T11:50:00-05:00");  // no submits or changes after this (EST)
 const CRITERIA = ["question", "interest", "understand", "insight", "follow", "convincing", "lessons", "delivery"];
 const MAX = { question: 5, interest: 5, understand: 10, insight: 10, follow: 5, convincing: 5, lessons: 5, delivery: 5 };
-const HEADER = ["Timestamp", "Name", "Rater group", "Rated group"].concat(CRITERIA, ["Total", "Comment"]);
+const HEADER = ["Timestamp", "Name", "Rater group", "Rated group"].concat(CRITERIA, ["Total", "Comment", "Status"]);
+const STATUS_COL = HEADER.length;
 
 function sheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(SHEET_NAME);
-  if (!sh) {
-    sh = ss.insertSheet(SHEET_NAME);
-    sh.appendRow(HEADER);
-    sh.setFrozenRows(1);
-  }
+  if (!sh) { sh = ss.insertSheet(SHEET_NAME); sh.setFrozenRows(1); }
+  // (re)write the header so a sheet made by an older version of this script gains the Status column
+  if (sh.getRange(1, STATUS_COL).getValue() !== "Status") sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]);
   return sh;
 }
 
@@ -31,7 +32,7 @@ function rows_() {
     row: i + 2,
     name: r[1], group: Number(r[2]), target: Number(r[3]),
     scores: Object.fromEntries(CRITERIA.map((c, j) => [c, Number(r[4 + j])])),
-    comment: r[5 + CRITERIA.length]
+    status: r[STATUS_COL - 1] || "Current"   // rows saved before this version count as Current
   }));
 }
 
@@ -43,16 +44,11 @@ function median_(xs) {
 function doGet(e) {
   try {
     const p = e.parameter;
-    if (p.action === "mine") {
-      const rows = rows_().filter(r => norm_(r.name) === norm_(p.name) && r.group === Number(p.group))
-        .map(r => ({ target: r.target, scores: r.scores, comment: r.comment }));
-      return json_({ ok: true, rows });
-    }
     if (p.action === "summary") {
       // class medians are released only once rating has closed
       if (new Date() <= DEADLINE) return json_({ ok: false, error: "Class medians are available after rating closes." });
       const by = {};
-      rows_().forEach(r => (by[r.target] = by[r.target] || []).push(r.scores));
+      rows_().filter(r => r.status === "Current").forEach(r => (by[r.target] = by[r.target] || []).push(r.scores));
       const out = {};
       Object.keys(by).forEach(k => {
         const list = by[k];
@@ -86,12 +82,12 @@ function doPost(e) {
       return v;
     });
     const total = scores.reduce((a, b) => a + b, 0);
-    const line = [new Date(), name, group, target].concat(scores, [total, String(d.comment || "").slice(0, 2000)]);
+    const line = [new Date(), name, group, target].concat(scores, [total, String(d.comment || "").slice(0, 2000), "Current"]);
 
     const sh = sheet_();
-    const existing = rows_().find(r => norm_(r.name) === norm_(name) && r.group === group && r.target === target);
-    if (existing) sh.getRange(existing.row, 1, 1, line.length).setValues([line]);
-    else sh.appendRow(line);
+    rows_().filter(r => norm_(r.name) === norm_(name) && r.group === group && r.target === target && r.status !== "Replaced")
+      .forEach(r => sh.getRange(r.row, STATUS_COL).setValue("Replaced"));
+    sh.appendRow(line);
     return json_({ ok: true });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });

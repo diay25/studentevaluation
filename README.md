@@ -4,7 +4,7 @@ A static site (GitHub Pages) where students:
 
 1. Enter their name and group number.
 2. Pick any other group from a grid (their own group is locked/skipped) and score it on the 8 criteria (total 50).
-3. Open **My overview** to see a criteria × groups table of their own scores, plus (after the deadline) the class median each group received.
+3. Open **My overview** to see a criteria × groups table of the scores they entered during this visit, plus (after the deadline) the class median each group received.
 
 Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub Pages can only serve static files, so it needs this free backend to save anything.
 
@@ -26,7 +26,7 @@ Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub 
    - Who has access: **Anyone**
 4. Click **Deploy**, approve the permissions, and copy the **Web app URL** (ends in `/exec`).
 
-Ratings appear in the `Ratings` tab: one row per student per rated group, with each criterion, the total and the comment. If a student re-rates a group, their row is replaced.
+Ratings appear in the `Ratings` tab: every entry is its own row with a timestamp, each criterion, the total, the comment and a **Status**. If the same name and group rate a group again, the earlier row stays but becomes `Replaced`; the new one is `Current`, and class medians use only `Current` rows. The page never shows grades from an earlier visit.
 
 ### 2. Configure the site
 Edit `config.js`:
