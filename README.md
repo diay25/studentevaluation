@@ -3,7 +3,7 @@
 A static site (GitHub Pages) where students:
 
 1. Enter their name and group number.
-2. Pick any other group from a grid (their own group is locked/skipped) and score it on the 8 criteria (total 50).
+2. Pick any other group from a grid (their own group is locked/skipped) and score it on the 8 criteria (total 50). Each group's rating is saved on the page only; once every other group is rated, **Submit all ratings** sends them all together. If any group is missing, nothing is sent and the missing groups are highlighted.
 3. Open **My overview** to see a criteria × groups table of the scores they entered during this visit. No class results are ever shown to students.
 
 Ratings are stored in a Google Sheet through a small Google Apps Script. GitHub Pages can only serve static files, so it needs this free backend to save anything.

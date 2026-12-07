@@ -44,6 +44,11 @@
   .gbtn.sel{outline:2px solid var(--accent);outline-offset:1px}
   .gbtn:disabled{background:#efede8;cursor:not-allowed;color:var(--muted)}
   .progress{font-size:14px;color:var(--muted);margin:12px 0 0}
+  .gbtn.missing{border-color:#d9a441;background:#fff8ea}
+  .gbtn.missing .st{color:var(--warn);font-weight:600}
+  .sendbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .sendbar .note{flex:1;min-width:220px;font-size:14.5px}
+  .note.warn{color:var(--warn)}.note.ok{color:var(--ok)}
 
   /* rating form */
   .crit{border-top:1px solid var(--line);padding:16px 0}
@@ -108,9 +113,18 @@
   <section id="viewRate" class="hidden">
     <div class="card">
       <h2>Choose a group to rate</h2>
-      <p class="sub">Click a group to open its rating sheet. Grades you entered on an earlier visit are not shown; if you rate a group again, the new entry is saved with its time and the latest one counts.</p>
+      <p class="sub">Rate every group except your own, then press <strong>Submit all ratings</strong> below. Nothing is sent until all groups are rated, and then all your ratings are sent together. Grades from an earlier visit are not shown.</p>
       <div class="groups" id="groupGrid"></div>
       <p class="progress" id="progress"></p>
+    </div>
+
+    <div class="card" id="sendCard">
+      <h2>Submit your ratings</h2>
+      <div class="sendbar">
+        <span class="note" id="sendNote"></span>
+        <button class="btn" id="btnSendAll" type="button">Submit all ratings</button>
+      </div>
+      <div class="msg" id="sendMsg"></div>
     </div>
 
     <div class="card hidden" id="rateCard">
@@ -122,7 +136,7 @@
       <div class="totalbar">
         <span class="t" id="totalTxt">Total: 0 / 50</span>
         <button class="btn secondary" id="btnCancel" type="button">Close</button>
-        <button class="btn" id="btnSubmit" type="button" disabled>Submit rating</button>
+        <button class="btn" id="btnSubmit" type="button" disabled>Save rating</button>
       </div>
       <div class="msg" id="rateMsg"></div>
     </div>
@@ -152,6 +166,8 @@
   let myRatings = {};          // target -> {scores, comment}, entered during this visit only
   let current = null;          // group currently being rated
   let draft = {};
+  let sentAt = null;           // time the full set was last submitted during this visit
+  let dirty = false;           // ratings changed since the last submit
 
   document.title = C.title;
   $("appTitle").textContent = C.title;
@@ -169,7 +185,7 @@
     b.classList.remove("hidden");
     b.innerHTML = isClosed()
       ? `<strong>Rating is closed.</strong> The deadline was ${esc(DEADLINE_TXT)}. You can still view your ratings, but they can no longer be changed.`
-      : `Ratings can be submitted and changed until <strong>${esc(DEADLINE_TXT)}</strong>. After that they are locked.`;
+      : `Ratings must be submitted by <strong>${esc(DEADLINE_TXT)}</strong>. After that they are locked.`;
   }
   updateDeadlineBanner();
   // flip the page to "closed" the moment the deadline passes, even if it is left open
@@ -198,8 +214,12 @@
     let rows = demoStore();
     if (body) {
       if (C.deadline && new Date() > new Date(C.deadline)) return {ok: false, error: "Rating is closed"};
-      rows.forEach(r => { if (key(r.name) === key(body.name) && r.group == body.group && r.target == body.target) r.status = "Replaced"; });
-      rows.push({...body, ts: new Date().toISOString(), status: "Current"});
+      const need = Array.from({length: C.numGroups}, (_, i) => i + 1).filter(g => g !== body.group);
+      const missing = need.filter(g => !body.ratings.some(r => r.target === g));
+      if (missing.length) return {ok: false, error: "Please rate every group before submitting. Not rated yet: Group " + missing.join(", ")};
+      rows.forEach(r => { if (key(r.name) === key(body.name) && r.group == body.group) r.status = "Replaced"; });
+      const ts = new Date().toISOString();
+      body.ratings.forEach(r => rows.push({name: body.name, group: body.group, ...r, ts, status: "Current"}));
       localStorage.setItem("peerDemoData", JSON.stringify(rows));
       return {ok: true};
     }
@@ -217,7 +237,12 @@
 
   $("navRate").onclick = () => { show("viewRate"); renderGroups(); };
   $("navOverview").onclick = () => openOverview();
-  $("navOut").onclick = () => { user = null; myRatings = {}; closeRating(); $("loginForm").reset(); show("viewLogin"); };
+  const unsent = () => Object.keys(myRatings).length > 0 && (!sentAt || dirty);
+  window.addEventListener("beforeunload", e => { if (unsent()) { e.preventDefault(); e.returnValue = ""; } });
+  $("navOut").onclick = () => {
+    if (unsent() && !confirm("Your ratings have not been submitted yet and will be lost. Leave anyway?")) return;
+    user = null; myRatings = {}; sentAt = null; dirty = false; closeRating(); $("loginForm").reset(); show("viewLogin");
+  };
 
   /* ---------- sign in ---------- */
   $("loginForm").onsubmit = async e => {
@@ -227,7 +252,7 @@
     if (name.split(" ").length < 2) { $("loginMsg").textContent = "Please enter your first and last name."; return; }
     if (C.classCode && $("inCode").value.trim() !== C.classCode) { $("loginMsg").textContent = "Class code is not correct."; return; }
     user = {name, group, code: $("inCode").value.trim()};
-    myRatings = {};
+    myRatings = {}; sentAt = null; dirty = false; $("sendMsg").textContent = "";
     $("loginMsg").textContent = "";
     await enterRate();
   };
@@ -244,13 +269,58 @@
       const g = i + 1, own = g === user.group, r = myRatings[g];
       if (r && !own) done++;
       const total = r ? C.criteria.reduce((s, c) => s + Number(r.scores[c.id] || 0), 0) : 0;
-      const status = own ? "Your group – skipped" : r ? `✓ Rated this visit · ${total}/${MAX_TOTAL}` : isClosed() ? "Not rated (closed)" : "Not rated yet";
-      return `<button class="gbtn ${r && !own ? "done" : ""} ${current === g ? "sel" : ""}" data-g="${g}" ${own ? "disabled" : ""}>
+      const status = own ? "Your group – skipped" : r ? `✓ ${sentAt && !dirty ? "Submitted" : "Rated"} · ${total}/${MAX_TOTAL}` : isClosed() ? "Not rated (closed)" : "Not rated yet";
+      const miss = !own && !r && showMissing;
+      return `<button class="gbtn ${r && !own ? "done" : ""} ${miss ? "missing" : ""} ${current === g ? "sel" : ""}" data-g="${g}" ${own ? "disabled" : ""}>
         <div class="num">Group ${g}</div><div class="lbl">${esc(C.groupLabels?.[g] || "")}</div><div class="st">${status}</div></button>`;
     }).join("");
-    $("progress").textContent = `${done} of ${C.numGroups - 1} groups rated this visit.`;
+    $("progress").textContent = `${done} of ${C.numGroups - 1} groups rated.`;
     document.querySelectorAll(".gbtn:not(:disabled)").forEach(b => b.onclick = () => openRating(Number(b.dataset.g)));
+    renderSend();
   }
+
+  /* ---------- submit all at once ---------- */
+  let showMissing = false;     // highlight unrated groups after a submit attempt
+  const notRated = () => Array.from({length: C.numGroups}, (_, i) => i + 1).filter(g => g !== user.group && !myRatings[g]);
+  function renderSend() {
+    const left = notRated(), note = $("sendNote"), btn = $("btnSendAll");
+    btn.classList.toggle("hidden", !!isClosed());
+    if (isClosed()) { note.className = "note warn"; note.textContent = sentAt ? "Rating is closed. Your ratings were submitted." : "Rating is closed – ratings can no longer be submitted."; return; }
+    if (left.length) {
+      note.className = "note warn";
+      note.textContent = `Not rated yet: Group ${left.join(", ")}. Rate ${left.length === 1 ? "it" : "all of them"} before submitting.`;
+    } else if (sentAt && !dirty) {
+      note.className = "note ok";
+      note.textContent = `All ratings submitted at ${sentAt.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}. Thank you!`;
+    } else {
+      note.className = "note ok";
+      note.textContent = sentAt ? "You changed a rating after submitting. Submit again to send the update." : `All ${C.numGroups - 1} groups rated – ready to submit.`;
+    }
+    btn.textContent = sentAt ? "Submit again" : "Submit all ratings";
+    btn.disabled = !!(sentAt && !dirty);
+  }
+
+  $("btnSendAll").onclick = async () => {
+    const left = notRated();
+    if (left.length) {
+      showMissing = true; renderGroups();
+      $("sendMsg").className = "msg err";
+      $("sendMsg").textContent = `Nothing was sent. You still need to rate Group ${left.join(", ")} – they are highlighted above.`;
+      $("groupGrid").scrollIntoView({behavior: "smooth", block: "start"});
+      return;
+    }
+    if (isClosed()) { updateDeadlineBanner(); renderSend(); return; }
+    const btn = $("btnSendAll"); btn.disabled = true; btn.textContent = "Submitting…";
+    try {
+      const res = await api(null, {action: "submit", name: user.name, group: user.group, code: user.code || "",
+        ratings: Object.entries(myRatings).map(([t, r]) => ({target: Number(t), scores: r.scores, comment: r.comment}))});
+      if (!res.ok) throw new Error(res.error || "Submit failed");
+      sentAt = new Date(); dirty = false; showMissing = false;
+      $("sendMsg").className = "msg ok"; $("sendMsg").textContent = "Your ratings for all groups have been submitted.";
+    } catch (err) {
+      $("sendMsg").className = "msg err"; $("sendMsg").textContent = err.message + " – nothing was saved, please try again.";
+    } finally { renderGroups(); }
+  };
 
   /* ---------- rating form ---------- */
   function openRating(g) {
@@ -294,23 +364,17 @@
   function closeRating() { current = null; $("rateCard").classList.add("hidden"); }
   $("btnCancel").onclick = () => { closeRating(); renderGroups(); };
 
-  $("btnSubmit").onclick = async () => {
+  // "Save rating" keeps the rating on this page only; nothing is sent until "Submit all ratings"
+  $("btnSubmit").onclick = () => {
     if (isClosed()) { updateDeadlineBanner(); openRating(current); return; }
-    const btn = $("btnSubmit"); btn.disabled = true; btn.textContent = "Saving…";
-    const payload = {action: "submit", name: user.name, group: user.group, target: current,
-                     scores: draft, comment: $("inComment").value.trim(), code: user.code || ""};
-    try {
-      const res = await api(null, payload);
-      if (!res.ok) throw new Error(res.error || "Save failed");
-      myRatings[current] = {target: current, scores: {...draft}, comment: payload.comment};
-      const savedFor = current;
-      closeRating(); renderGroups();
-      const next = Array.from({length: C.numGroups}, (_, i) => i + 1).find(g => g !== user.group && !myRatings[g]);
-      $("progress").innerHTML = `<span class="msg ok">Saved rating for Group ${savedFor}.</span> ` + $("progress").textContent +
-        (next ? "" : " All done – thank you! See “My overview” to review your scores.");
-    } catch (err) {
-      $("rateMsg").className = "msg err"; $("rateMsg").textContent = err.message + " – please try again.";
-    } finally { btn.textContent = "Submit rating"; paint(); }
+    myRatings[current] = {target: current, scores: {...draft}, comment: $("inComment").value.trim()};
+    if (sentAt) dirty = true;
+    const savedFor = current;
+    closeRating(); renderGroups();
+    const left = notRated();
+    $("progress").innerHTML = `<span class="msg ok">Group ${savedFor} saved (not sent yet).</span> ` + esc($("progress").textContent) +
+      (left.length ? "" : " All groups rated – press “Submit all ratings” below.");
+    if (!left.length) $("sendCard").scrollIntoView({behavior: "smooth", block: "center"});
   };
 
   /* ---------- overview: only the scores this student entered during this visit ---------- */
