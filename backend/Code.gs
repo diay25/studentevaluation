@@ -5,6 +5,7 @@
  */
 const SHEET_NAME = "Ratings";
 const CLASS_CODE = "";   // must match classCode in config.js ("" = no code)
+const DEADLINE = new Date("2026-12-08T11:50:00-05:00");  // no submits or changes after this (EST)
 const CRITERIA = ["question", "interest", "understand", "insight", "follow", "convincing", "lessons", "delivery"];
 const MAX = { question: 5, interest: 5, understand: 10, insight: 10, follow: 5, convincing: 5, lessons: 5, delivery: 5 };
 const HEADER = ["Timestamp", "Name", "Rater group", "Rated group"].concat(CRITERIA, ["Total", "Comment"]);
@@ -66,6 +67,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (new Date() > DEADLINE) return json_({ ok: false, error: "Rating closed at 11:50 AM EST on Dec 8 – answers can no longer be changed" });
     const d = JSON.parse(e.postData.contents);
     if (CLASS_CODE && d.code !== CLASS_CODE) return json_({ ok: false, error: "Wrong class code" });
     const name = String(d.name || "").trim();

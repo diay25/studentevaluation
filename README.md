@@ -30,7 +30,8 @@ Ratings appear in the `Ratings` tab: one row per student per rated group, with e
 
 ### 2. Configure the site
 Edit `config.js`:
-- `numGroups`: how many groups present.
+- `numGroups`: how many groups present (set to 11).
+- `deadline`: after this time ratings can't be submitted or changed (set to Dec 8, 11:50 AM EST). The page locks itself, and `DEADLINE` in `Code.gs` makes the Sheet refuse late saves, so keep the two in sync.
 - `groupLabels`: optional topics, e.g. `1: "Apple vs Samsung"`.
 - `backendUrl`: paste the Web app URL.
 - `showClassAverage`: `false` hides the class-average tab from students (you still see everything in the Sheet).

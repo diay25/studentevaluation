@@ -84,6 +84,7 @@
 
 <main>
   <div class="banner hidden" id="demoBanner">Demo mode: no backend URL is set in <code>config.js</code>, so ratings are saved only in this browser.</div>
+  <div class="banner hidden" id="deadlineBanner"></div>
 
   <!-- 1. Sign in -->
   <section id="viewLogin" class="card hidden">
@@ -107,7 +108,7 @@
   <section id="viewRate" class="hidden">
     <div class="card">
       <h2>Choose a group to rate</h2>
-      <p class="sub">Click a group to open its rating sheet. You can come back and change a rating at any time.</p>
+      <p class="sub">Click a group to open its rating sheet. You can come back and change a rating until the deadline.</p>
       <div class="groups" id="groupGrid"></div>
       <p class="progress" id="progress"></p>
     </div>
@@ -160,6 +161,25 @@
   if (DEMO) $("demoBanner").classList.remove("hidden");
   if (C.classCode) $("codeWrap").classList.remove("hidden");
   if (C.showClassAverage === false) $("ovTabs").classList.add("hidden");
+
+  /* ---------- deadline ---------- */
+  const DEADLINE = C.deadline ? new Date(C.deadline) : null;
+  const DEADLINE_TXT = DEADLINE ? DEADLINE.toLocaleString("en-US", {timeZone: "America/New_York",
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) + " EST" : "";
+  const isClosed = () => DEADLINE && new Date() > DEADLINE;
+  function updateDeadlineBanner() {
+    if (!DEADLINE) return;
+    const b = $("deadlineBanner");
+    b.classList.remove("hidden");
+    b.innerHTML = isClosed()
+      ? `<strong>Rating is closed.</strong> The deadline was ${esc(DEADLINE_TXT)}. You can still view your ratings, but they can no longer be changed.`
+      : `Ratings can be submitted and changed until <strong>${esc(DEADLINE_TXT)}</strong>. After that they are locked.`;
+  }
+  updateDeadlineBanner();
+  // flip the page to "closed" the moment the deadline passes, even if it is left open
+  if (DEADLINE && !isClosed()) setInterval(() => {
+    if (isClosed()) { updateDeadlineBanner(); if (current) openRating(current); else if (user) renderGroups(); }
+  }, 15000);
   $("inGroup").innerHTML = '<option value="">Select…</option>' +
     Array.from({length: C.numGroups}, (_, i) => `<option value="${i+1}">${esc(groupName(i+1))}</option>`).join("");
 
@@ -181,6 +201,7 @@
   function demoApi(params, body) {
     let rows = demoStore();
     if (body) {
+      if (C.deadline && new Date() > new Date(C.deadline)) return {ok: false, error: "Rating is closed"};
       rows = rows.filter(r => !(key(r.name) === key(body.name) && r.group == body.group && r.target == body.target));
       rows.push({...body, ts: new Date().toISOString()});
       localStorage.setItem("peerDemoData", JSON.stringify(rows));
@@ -250,7 +271,7 @@
       const g = i + 1, own = g === user.group, r = myRatings[g];
       if (r && !own) done++;
       const total = r ? C.criteria.reduce((s, c) => s + Number(r.scores[c.id] || 0), 0) : 0;
-      const status = own ? "Your group – skipped" : r ? `✓ Rated · ${total}/${MAX_TOTAL}` : "Not rated yet";
+      const status = own ? "Your group – skipped" : r ? `✓ Rated · ${total}/${MAX_TOTAL}` : isClosed() ? "Not rated (closed)" : "Not rated yet";
       return `<button class="gbtn ${r && !own ? "done" : ""} ${current === g ? "sel" : ""}" data-g="${g}" ${own ? "disabled" : ""}>
         <div class="num">Group ${g}</div><div class="lbl">${esc(C.groupLabels?.[g] || "")}</div><div class="st">${status}</div></button>`;
     }).join("");
@@ -275,9 +296,14 @@
         <div class="anchors"><span>1 — ${esc(c.low)}</span><span>${c.max} — ${esc(c.high)}</span></div>
       </div>`).join("");
     document.querySelectorAll(".scale").forEach(row => row.onclick = e => {
-      const b = e.target.closest("button"); if (!b) return;
+      const b = e.target.closest("button"); if (!b || isClosed()) return;
       draft[row.dataset.c] = Number(b.dataset.v); paint();
     });
+    const locked = isClosed();
+    document.querySelectorAll(".scale button").forEach(b => b.disabled = locked);
+    $("inComment").readOnly = locked;
+    $("btnSubmit").classList.toggle("hidden", locked);
+    if (locked) { $("rateMsg").className = "msg err"; $("rateMsg").textContent = "Rating is closed – this rating can no longer be changed."; }
     $("rateCard").classList.remove("hidden");
     renderGroups(); paint();
     $("rateCard").scrollIntoView({behavior: "smooth", block: "start"});
@@ -289,13 +315,14 @@
     const total = C.criteria.reduce((s, c) => s + (draft[c.id] || 0), 0);
     const missing = C.criteria.filter(c => !draft[c.id]).length;
     $("totalTxt").textContent = `Total: ${total} / ${MAX_TOTAL}` + (missing ? `  ·  ${missing} item${missing > 1 ? "s" : ""} left` : "");
-    $("btnSubmit").disabled = missing > 0;
+    $("btnSubmit").disabled = missing > 0 || isClosed();
   }
 
   function closeRating() { current = null; $("rateCard").classList.add("hidden"); }
   $("btnCancel").onclick = () => { closeRating(); renderGroups(); };
 
   $("btnSubmit").onclick = async () => {
+    if (isClosed()) { updateDeadlineBanner(); openRating(current); return; }
     const btn = $("btnSubmit"); btn.disabled = true; btn.textContent = "Saving…";
     const payload = {action: "submit", name: user.name, group: user.group, target: current,
                      scores: draft, comment: $("inComment").value.trim(), code: user.code || ""};

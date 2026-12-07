@@ -3,7 +3,11 @@ window.PEER_CONFIG = {
   title: "Group Presentation – Peer Evaluation",
 
   // Number of groups presenting (groups are numbered 1..N).
-  numGroups: 8,
+  numGroups: 11,
+
+  // After this moment ratings can no longer be submitted or changed (also set DEADLINE in Code.gs).
+  // -05:00 = Eastern Standard Time. Set to "" for no deadline.
+  deadline: "2026-12-08T11:50:00-05:00",
 
   // Optional: names / topics shown next to each group number. Leave "" to show only the number.
   groupLabels: {
